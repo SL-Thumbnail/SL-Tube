@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>SLTube</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-firestore-compat.js"></script>
+</head>
+
+<body class="bg-gray-100 p-4">
+
+<h1 class="text-3xl font-bold mb-4 text-center">SLTube</h1>
+
+<!-- LOGIN / SIGNUP -->
+<div id="auth">
+<input id="email" placeholder="Email" class="border p-2">
+<input id="pass" type="password" placeholder="Password" class="border p-2">
+<button onclick="signup()" class="bg-blue-500 text-white p-2">Sign Up</button>
+<button onclick="login()" class="bg-green-500 text-white p-2">Login</button>
+</div>
+
+<!-- UPLOAD -->
+<div id="upload" class="hidden mt-4">
+<input id="title" placeholder="Video Title" class="border p-2 mb-2">
+<input type="file" id="videoFile" class="mb-2">
+<button onclick="upload()" class="bg-black text-white p-2">Upload</button>
+</div>
+
+<!-- FEED -->
+<div id="feed" class="mt-4"></div>
+
+<script>
+// ================= FIREBASE CONFIG =================
+const firebaseConfig = {
+  apiKey: "AIzaSyBGdwLXrzkLir3Cg8PiIMVtABkXWE61LT8",
+  authDomain: "ss-tube.firebaseapp.com",
+  projectId: "ss-tube",
+  storageBucket: "ss-tube.firebasestorage.app",
+  messagingSenderId: "112459181004",
+  appId: "1:112459181004:web:524ca9838e3f3118304b69"
+};
+firebase.initializeApp(firebaseConfig);
+
+const auth = firebase.auth();
+const db = firebase.firestore();
+
+// ================= AUTH FUNCTIONS =================
+function signup(){
+  auth.createUserWithEmailAndPassword(email.value, pass.value)
+  .then(user=> {
+    // Create user doc
+    db.collection("users").doc(user.user.uid).set({subs:0});
+    uploadDiv();
+  })
+  .catch(err=>alert(err.message));
+}
+
+function login(){
+  auth.signInWithEmailAndPassword(email.value, pass.value)
+  .then(()=>{uploadDiv()})
+  .catch(err=>alert(err.message));
+}
+
+function uploadDiv(){
+ document.getElementById("upload").style.display="block";
+ loadFeed();
+}
+
+// ================= VIDEO UPLOAD =================
+async function upload(){
+ if(!videoFile.files[0]) return alert("Select a video!");
+ let file = videoFile.files[0];
+
+ let form = new FormData();
+ form.append("file", file);
+ form.append("upload_preset", "SL-Tube"); // Cloudinary preset
+
+ let res = await fetch("https://api.cloudinary.com/v1_1/db8jjz1wd/video/upload",{
+ method:"POST", body:form
+ });
+
+ let data = await res.json();
+
+ await db.collection("videos").add({
+  title:title.value,
+  url:data.secure_url,
+  views:0,
+  likes:0,
+  uid:auth.currentUser.uid
+ });
+
+ title.value=""; videoFile.value="";
+ loadFeed();
+ checkMonetization(auth.currentUser.uid);
+}
+
+// ================= FEED =================
+async function loadFeed(){
+ let snap = await db.collection("videos").orderBy("views","desc").get();
+ feed.innerHTML="";
+ snap.forEach(doc=>{
+  let v = doc.data();
+  feed.innerHTML += `
+  <div class="bg-white p-3 mt-3 rounded shadow">
+    <video src="${v.url}" controls class="w-full mb-2 rounded"></video>
+    <h2 class="font-bold">${v.title}</h2>
+    <p>Views: ${v.views}</p>
+    <button onclick="view('${doc.id}')" class="bg-yellow-500 text-white p-1 rounded mt-1">Watch +1</button>
+    <button onclick="subscribe('${v.uid}')" class="bg-pink-500 text-white p-1 rounded mt-1">Subscribe</button>
+  </div>`;
+ });
+}
+
+// ================= VIEW COUNT =================
+async function view(id){
+ let ref = db.collection("videos").doc(id);
+ await ref.update({views: firebase.firestore.FieldValue.increment(1)});
+ loadFeed();
+ checkMonetization(auth.currentUser.uid);
+}
+
+// ================= MONETIZATION CHECK =================
+async function checkMonetization(uid){
+ let vids = await db.collection("videos").where("uid","==",uid).get();
+ let views=0;
+ vids.forEach(v=> views+=v.data().views);
+
+ let userDoc = await db.collection("users").doc(uid).get();
+ let subs = userDoc.data()?.subs || 0;
+
+ if(subs >= 500 && views >= 1000){
+   alert("💰 Monetization Unlocked! You can now earn from your videos");
+ }
+}
+
+// ================= SUBSCRIBE =================
+async function subscribe(channelId){
+ let ref = db.collection("users").doc(channelId);
+ await ref.update({
+   subs: firebase.firestore.FieldValue.increment(1)
+ });
+ alert("Subscribed!");
+}
+
+// ================= EARNINGS =================
+async function calculateEarnings(uid){
+ let vids = await db.collection("videos").where("uid","==",uid).get();
+ let views=0;
+ vids.forEach(v=> views+=v.data().views);
+ let earning = (views / 1000) * 1; // $1 per 1000 views
+ alert(`Your Earnings: $${earning.toFixed(2)}`);
+}
+
+</script>
+
+</body>
+</html>
